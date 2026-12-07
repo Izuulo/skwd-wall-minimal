@@ -31,6 +31,8 @@ Scope {
     id: wh
     wallpaperDir: Config.wallpaperDir
     apiKey: Config.wallhavenApiKey
+    // tag it with its Wallhaven tags + the words it was found with (see tagWallhaven)
+    onDownloadFinished: (wallhavenId, localPath) => { if (localPath !== "") svc.tagWallhaven([wallhavenId], wh.query) }
   }
   SteamWorkshopService {
     id: sw

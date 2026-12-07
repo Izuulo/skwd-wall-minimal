@@ -280,6 +280,27 @@ ShellRoot {
     ]), ["newer-grey", "new-blue", "old-red", "day-old"]), "full filter: recent first in colour sort got " + JSON.stringify(namesOf()))
     svc._nowOverride = 0
 
+    // fork: a line from scripts/wallhaven-tags updates the open picker's tags, so the search finds it
+    svc.sortMode = "date"
+    svc.tagsDb = ({})
+    var whItems = [
+      mkItem({ name: "wallhaven-abc123.webp", thumb: "/c/thumbs/wallhaven-abc123.webp.webp", mtime: 2 }),
+      mkItem({ name: "other.webp", thumb: "/c/thumbs/other.webp.webp", mtime: 1 })
+    ]
+    svc.nameQuery = "frieren"
+    check("selector", applyFilter(whItems).length === 0, "untagged download not found by frieren")
+    var taggedBefore = svc._whTagged
+    svc._onWallhavenTags('{"key":"wallhaven-abc123.webp","tags":["sousou no frieren","elf girl"]}')
+    svc._onWallhavenTags("not json")
+    svc.commitFilteredModel()
+    check("selector", eq(namesOf(), ["wallhaven-abc123.webp"]), "tagged download found by frieren got " + JSON.stringify(namesOf()))
+    check("selector", svc._whTagged === taggedBefore + 1, "only valid lines count as tagged")
+    svc.nameQuery = ""
+    svc.tagsDb = ({})
+    var thenRan = false
+    svc.tagWallhaven([], "q", function() { thenRan = true })
+    check("selector", thenRan, "tagWallhaven with no ids still continues")
+
     resetCache("date")
     cache({ name: "dup", thumb: "t", mtime: 1 })
     cache({ name: "dup", thumb: "t", mtime: 999 })

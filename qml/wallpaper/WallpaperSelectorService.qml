@@ -77,6 +77,7 @@ QtObject {
       var items = []
       var newTags = {}, newColors = {}, newFavs = {}, newWeather = {}
       var untagged = 0
+      var whUntagged = []
 
       for (var i = 0; i < walls.length; i++) {
         var r = walls[i]
@@ -99,7 +100,11 @@ QtObject {
         })
 
         if (r.tags) try { newTags[key] = JSON.parse(r.tags) } catch(e) {}
-        if (!r.tags || r.tags === "[]") untagged++
+        if (!r.tags || r.tags === "[]") {
+          untagged++
+          var whM = type === "static" ? /^wallhaven-([A-Za-z0-9]+)\.[A-Za-z0-9]+$/.exec(name) : null
+          if (whM && r.analyzed_by !== "wallhaven") whUntagged.push(whM[1])
+        }
         if (r.colors) try { newColors[key] = JSON.parse(r.colors) } catch(e) {}
         if (r.weather) try { newWeather[key] = JSON.parse(r.weather) } catch(e) {}
         if (r.favourite === 1) newFavs[key] = true
@@ -128,8 +133,52 @@ QtObject {
       _rebuildPopularTags()
       updateFilteredModel()
       _scanWeTitles()
-      service._maybeAutoTag(untagged)
+      // Wallhaven downloads the picker couldn't tag (it closed first) get their Wallhaven
+      // tags before Ollama looks at what is still untagged
+      if (whUntagged.length > 0 && !service._whBackfilled) {
+        service._whBackfilled = true
+        var before = service._whTagged
+        service.tagWallhaven(whUntagged, "", function() {
+          service._maybeAutoTag(untagged - (service._whTagged - before))
+        })
+      } else {
+        service._maybeAutoTag(untagged)
+      }
     })
+  }
+
+  // fork: a Wallhaven download is saved as wallhaven-<id>.webp, which says nothing about
+  // the picture, and Ollama's tags describe it ("woman, mountains") without names, so
+  // searching "frieren" found nothing. scripts/wallhaven-tags fetches the picture's
+  // Wallhaven tags, adds the search words and saves them through the daemon itself (so it
+  // still lands if the picker closes); each line it prints updates the open picker.
+  property bool _whBackfilled: false
+  property int _whTagged: 0
+  property Component _whTagger: Component {
+    Process {
+      property var then: null
+      stdout: SplitParser { onRead: line => service._onWallhavenTags(line) }
+      onExited: { var f = then; then = null; destroy(); if (f) f() }
+    }
+  }
+  function tagWallhaven(ids, query, then) {
+    if (!ids || ids.length === 0 || !Config.installDir) { if (then) then(); return }
+    var p = _whTagger.createObject(service)
+    p.then = then || null
+    p.command = [Config.installDir + "/scripts/wallhaven-tags"]
+      .concat(query ? ["--query", query] : []).concat(ids)
+    p.running = true
+  }
+  function _onWallhavenTags(line) {
+    var res
+    try { res = JSON.parse(line) } catch (e) { return }
+    if (!res || !res.key || !Array.isArray(res.tags)) return
+    _whTagged++
+    var db = JSON.parse(JSON.stringify(tagsDb))
+    db[res.key] = res.tags
+    tagsDb = db
+    _rebuildPopularTags()
+    if (nameQuery !== "" || selectedTags.length > 0) updateFilteredModel(true)
   }
 
   // fork: new wallpapers (Wallhaven/Workshop downloads, files dropped in the folder) get
