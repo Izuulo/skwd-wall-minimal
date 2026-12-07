@@ -205,6 +205,21 @@ FocusScope {
         scene.view.currentIndex = scene.model.count > 0 ? 0 : -1
     }
     function onWallpaperApplyFailed(message) { scene.toast("Couldn't apply: " + message) }
+    // a download (or new file) while a sheet covers the list: select it once the sheet closes
+    function onItemAdded(item) { if (scene.sheet !== "" && item && item.path) scene._newPath = item.path }
+  }
+  property string _newPath: ""
+  onSheetChanged: {
+    if (sheet !== "" || !_newPath || !model) return
+    var p = _newPath
+    _newPath = ""
+    for (var i = 0; i < model.count; i++) {
+      if (model.get(i).path === p) {
+        _keepIndex = i
+        if (view) { view.currentIndex = i; view.positionAt(i) }
+        return
+      }
+    }
   }
 
   // debounce backdrop decoding while the selection moves

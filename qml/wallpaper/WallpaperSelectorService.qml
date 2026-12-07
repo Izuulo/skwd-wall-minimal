@@ -55,6 +55,16 @@ QtObject {
   property var weWebIds: ({})
   property bool _favouritesLoaded: false
 
+  // fork: anything added in the last day (a Wallhaven download, a file dropped in the
+  // folder) comes first in every sort, newest first. In colour order a new picture
+  // otherwise lands somewhere in the middle and the picker opens on the applied one.
+  readonly property int recentWindowSec: 86400
+  property real _nowOverride: 0   // tests
+  function _nowSec() { return _nowOverride > 0 ? _nowOverride : Date.now() / 1000 }
+  function _isRecent(item) { return !!item && (item.mtime || 0) >= _nowSec() - recentWindowSec }
+  // a wallpaper new to this list (not one loaded at open); the scene selects it
+  signal itemAdded(var item)
+
   function _loadFromDaemon() {
     console.log("[WSS] _loadFromDaemon called, DaemonClient.ready=" + DaemonClient.ready)
     DaemonClient.listWallpapers(false, function(result, error) {
@@ -265,11 +275,22 @@ QtObject {
 
       var idx = _findInsertIndex(item)
       service.filteredModel.insert(idx, item)
+      service.itemAdded(item)
     }
 
     function _findInsertIndex(item) {
       var count = service.filteredModel.count
-      for (var i = 0; i < count; i++) {
+      // recent items lead the list, newest first; the rest follow in the sort order
+      var i = 0
+      if (service._isRecent(item)) {
+        for (; i < count; i++) {
+          var r = service.filteredModel.get(i)
+          if (!service._isRecent(r) || item.mtime > r.mtime) return i
+        }
+        return count
+      }
+      while (i < count && service._isRecent(service.filteredModel.get(i))) i++
+      for (; i < count; i++) {
         var existing = service.filteredModel.get(i)
         if (sortMode === "date") {
           if (item.mtime > existing.mtime) return i
@@ -631,6 +652,13 @@ QtObject {
         if (hueA !== hueB) return hueA - hueB
         return b.saturation - a.saturation
       })
+    }
+
+    var recent = [], rest = []
+    for (var ri = 0; ri < items.length; ri++) (_isRecent(items[ri]) ? recent : rest).push(items[ri])
+    if (recent.length > 0) {
+      recent.sort(function(a, b) { return b.mtime - a.mtime })
+      items = recent.concat(rest)
     }
 
     _pendingItems = items

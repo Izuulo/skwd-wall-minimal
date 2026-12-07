@@ -255,6 +255,31 @@ ShellRoot {
     cache({ name: "mid", thumb: "t", hue: 50, sat: 5 })
     check("selector", eq(namesOf(), ["low", "mid", "unknown"]), "incremental color order unknown-hue-last")
 
+    // fork: anything added in the last day comes first in every sort, newest first,
+    // so a fresh Wallhaven download isn't lost somewhere in the colour order
+    svc._nowOverride = 1000000
+    resetCache("color")
+    cache({ name: "old-red", thumb: "t", hue: 0, sat: 50, mtime: 10 })
+    cache({ name: "new-blue", thumb: "t", hue: 8, sat: 5, mtime: 999000 })
+    cache({ name: "newer-grey", thumb: "t", hue: 99, sat: 5, mtime: 999500 })
+    cache({ name: "old-green", thumb: "t", hue: 4, sat: 5, mtime: 20 })
+    check("selector", eq(namesOf(), ["newer-grey", "new-blue", "old-red", "old-green"]), "incremental: recent first, newest first got " + JSON.stringify(namesOf()))
+    var addedSeen = []
+    var onAdded = function(item) { addedSeen.push(item.name) }
+    svc.itemAdded.connect(onAdded)
+    cache({ name: "fresh", thumb: "t", hue: 2, mtime: 999900 })
+    cache({ name: "fresh", thumb: "t", hue: 2, mtime: 999900 })
+    svc.itemAdded.disconnect(onAdded)
+    check("selector", eq(addedSeen, ["fresh"]), "itemAdded fires once per new item got " + JSON.stringify(addedSeen))
+    svc.sortMode = "color"
+    check("selector", eq(applyFilter([
+      mkItem({ name: "old-red", hue: 0, saturation: 50, mtime: 10 }),
+      mkItem({ name: "day-old", hue: 1, saturation: 50, mtime: 1000000 - 90000 }),
+      mkItem({ name: "new-blue", hue: 8, saturation: 5, mtime: 999000 }),
+      mkItem({ name: "newer-grey", hue: 99, saturation: 5, mtime: 999500 })
+    ]), ["newer-grey", "new-blue", "old-red", "day-old"]), "full filter: recent first in colour sort got " + JSON.stringify(namesOf()))
+    svc._nowOverride = 0
+
     resetCache("date")
     cache({ name: "dup", thumb: "t", mtime: 1 })
     cache({ name: "dup", thumb: "t", mtime: 999 })
